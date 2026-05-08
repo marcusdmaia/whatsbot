@@ -1,0 +1,330 @@
+import { h, render } from 'preact';
+import { useState, useEffect, useCallback, useRef } from 'preact/hooks';
+import htm from 'htm';
+import { Dashboard } from './components/Dashboard.js';
+import { Sandbox } from './components/Sandbox.js';
+import { Contacts } from './components/Contacts.js';
+import { CostsDashboard } from './components/CostsDashboard.js';
+import { Executions } from './components/Executions.js';
+import { KanbanBoard } from './components/KanbanBoard.js';
+import { InfoPage } from './components/InfoPage.js';
+import { PromptAssistant } from './components/PromptAssistant.js';
+import { LoginScreen } from './components/LoginScreen.js';
+import { useWebSocket } from './hooks/useWebSocket.js';
+import { useConfig } from './hooks/useConfig.js';
+import { checkAuth } from './services/api.js';
+import { playTransferAlert } from './utils/alertSound.js';
+
+const html = htm.bind(h);
+
+const ROUTES = { '/': 'contacts', '/dashboard': 'dashboard', '/sandbox': 'sandbox', '/costs': 'costs', '/executions': 'executions', '/kanban': 'kanban', '/info': 'info', '/prompt-assistant': 'prompt_assistant' };
+const TAB_PATHS = { contacts: '/', dashboard: '/dashboard', sandbox: '/sandbox', costs: '/costs', executions: '/executions', kanban: '/kanban', info: '/info', prompt_assistant: '/prompt-assistant' };
+
+function tabFromPath() {
+  const path = window.location.pathname;
+  if (path.match(/^\/contacts\/\d+$/)) return 'contacts';
+  return ROUTES[path] || 'contacts';
+}
+
+function contactIdFromPath() {
+  const m = window.location.pathname.match(/^\/contacts\/(\d+)$/);
+  return m ? parseInt(m[1], 10) : null;
+}
+
+function GearMenu({ tab, onTabChange, hasPassword, onLogout }) {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    function handleClick(e) {
+      if (menuRef.current && !menuRef.current.contains(e.target)) setOpen(false);
+    }
+    if (open) document.addEventListener('mousedown', handleClick);
+    return () => document.removeEventListener('mousedown', handleClick);
+  }, [open]);
+
+  return html`
+    <div ref=${menuRef} class="fixed top-3 right-3 z-50">
+      <button
+        onClick=${() => setOpen(!open)}
+        class="w-[36px] h-[36px] flex items-center justify-center rounded-full bg-white shadow-md border border-wa-border hover:bg-wa-hover transition-colors"
+      >
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="#54656f">
+          <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
+        </svg>
+      </button>
+      ${open ? html`
+        <div class="absolute right-0 mt-1 bg-white rounded-lg shadow-lg border border-wa-border py-1 min-w-[160px]">
+          <button
+            onClick=${() => { onTabChange('dashboard'); setOpen(false); }}
+            class="w-full text-left px-4 py-2.5 text-[14px] hover:bg-wa-hover transition-colors flex items-center gap-2 ${tab === 'dashboard' ? 'text-wa-teal font-medium' : 'text-wa-text'}"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+            Painel
+          </button>
+          <button
+            onClick=${() => { onTabChange('sandbox'); setOpen(false); }}
+            class="w-full text-left px-4 py-2.5 text-[14px] hover:bg-wa-hover transition-colors flex items-center gap-2 ${tab === 'sandbox' ? 'text-wa-teal font-medium' : 'text-wa-text'}"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M7 5h10v2h2V3c0-.55-.45-1-1-1H6c-.55 0-1 .45-1 1v4h2V5zm8.41 11.59L20 12l-4.59-4.59L14 8.83 17.17 12 14 15.17l1.41 1.42zM10 15.17L6.83 12 10 8.83 8.59 7.41 4 12l4.59 4.59L10 15.17zM17 19H7v-2H5v4c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-4h-2v2z"/></svg>
+            Sandbox
+          </button>
+          <button
+            onClick=${() => { onTabChange('costs'); setOpen(false); }}
+            class="w-full text-left px-4 py-2.5 text-[14px] hover:bg-wa-hover transition-colors flex items-center gap-2 ${tab === 'costs' ? 'text-wa-teal font-medium' : 'text-wa-text'}"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M11.8 10.9c-2.27-.59-3-1.2-3-2.15 0-1.09 1.01-1.85 2.7-1.85 1.78 0 2.44.85 2.5 2.1h2.21c-.07-1.72-1.12-3.3-3.21-3.81V3h-3v2.16c-1.94.42-3.5 1.68-3.5 3.61 0 2.31 1.91 3.46 4.7 4.13 2.5.6 3 1.48 3 2.41 0 .69-.49 1.79-2.7 1.79-2.06 0-2.87-.92-2.98-2.1h-2.2c.12 2.19 1.76 3.42 3.68 3.83V21h3v-2.15c1.95-.37 3.5-1.5 3.5-3.55 0-2.84-2.43-3.81-4.7-4.4z"/></svg>
+            Custos
+          </button>
+          <button
+            onClick=${() => { onTabChange('executions'); setOpen(false); }}
+            class="w-full text-left px-4 py-2.5 text-[14px] hover:bg-wa-hover transition-colors flex items-center gap-2 ${tab === 'executions' ? 'text-wa-teal font-medium' : 'text-wa-text'}"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>
+            Execuções
+          </button>
+          <button
+            onClick=${() => { onTabChange('kanban'); setOpen(false); }}
+            class="w-full text-left px-4 py-2.5 text-[14px] hover:bg-wa-hover transition-colors flex items-center gap-2 ${tab === 'kanban' ? 'text-wa-teal font-medium' : 'text-wa-text'}"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M3 3h8v8H3V3zm10 0h8v5h-8V3zM3 13h5v8H3v-8zm7 0h11v8H10v-8z"/></svg>
+            Kanban
+          </button>
+          <button
+            onClick=${() => { onTabChange('prompt_assistant'); setOpen(false); }}
+            class="w-full text-left px-4 py-2.5 text-[14px] hover:bg-wa-hover transition-colors flex items-center gap-2 ${tab === 'prompt_assistant' ? 'text-wa-teal font-medium' : 'text-wa-text'}"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H5.17L4 17.17V4h16v12z"/></svg>
+            Assistente Prompt
+          </button>
+          <button
+            onClick=${() => { onTabChange('info'); setOpen(false); }}
+            class="w-full text-left px-4 py-2.5 text-[14px] hover:bg-wa-hover transition-colors flex items-center gap-2 ${tab === 'info' ? 'text-wa-teal font-medium' : 'text-wa-text'}"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 15h-2v-2h2v2zm1.07-7.75l-.9.92A3.5 3.5 0 0012.5 13H11v-.5c0-.83.34-1.58.9-2.12l1.24-1.26A1.75 1.75 0 0012 6.5a1.75 1.75 0 00-1.75 1.75H8.5a3.5 3.5 0 017 0c0 .7-.28 1.34-.93 2z"/></svg>
+            Informações
+          </button>
+          ${hasPassword ? html`
+            <div class="border-t border-wa-border my-1"></div>
+            <button
+              onClick=${() => { onLogout(); setOpen(false); }}
+              class="w-full text-left px-4 py-2.5 text-[14px] hover:bg-red-50 transition-colors flex items-center gap-2 text-red-600"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg>
+              Sair
+            </button>
+          ` : null}
+        </div>
+      ` : null}
+    </div>
+  `;
+}
+
+function PageHeader({ title, onBack }) {
+  return html`
+    <div class="flex items-center gap-3 mb-4">
+      <button
+        onClick=${onBack}
+        class="w-[36px] h-[36px] flex items-center justify-center rounded-full hover:bg-wa-hover transition-colors"
+      >
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="#54656f">
+          <path d="M12 4l1.4 1.4L7.8 11H20v2H7.8l5.6 5.6L12 20l-8-8 8-8z"/>
+        </svg>
+      </button>
+      <h1 class="text-[20px] font-medium text-wa-text">${title}</h1>
+    </div>
+  `;
+}
+
+function App({ onLogout, hasPassword }) {
+  const [status, setStatus] = useState({ connected: false, msg_count: 0, auto_reply_running: false });
+  const [qrAvailable, setQrAvailable] = useState(false);
+  const [qrVersion, setQrVersion] = useState(0);
+  const [notification, setNotification] = useState('Iniciando...');
+  const [wsConnected, setWsConnected] = useState(true);
+  const [tab, setTabState] = useState(tabFromPath);
+  const [newMessage, setNewMessage] = useState(null);
+  const [chatPresence, setChatPresence] = useState(null);
+  const [contactInfoUpdated, setContactInfoUpdated] = useState(null);
+  const [tagsChanged, setTagsChanged] = useState(null);
+  const [contactTagsUpdated, setContactTagsUpdated] = useState(null);
+  const [contactAiToggled, setContactAiToggled] = useState(null);
+  const [contactAgentChanged, setContactAgentChanged] = useState(null);
+  const [contactScopeChanged, setContactScopeChanged] = useState(null);
+  const [messagesRead, setMessagesRead] = useState(null);
+  const [messageStatus, setMessageStatus] = useState(null);
+  const [initialContactId, setInitialContactId] = useState(contactIdFromPath);
+
+  const setTab = useCallback((t) => {
+    setTabState(t);
+    const path = TAB_PATHS[t] || '/';
+    if (window.location.pathname !== path) history.pushState(null, '', path);
+  }, []);
+
+  useEffect(() => {
+    function onPopState() {
+      setTabState(tabFromPath());
+      setInitialContactId(contactIdFromPath());
+    }
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const { config, loading, saving, save } = useConfig();
+
+  const configRef = useRef(config);
+  useEffect(() => { configRef.current = config; }, [config]);
+
+  useWebSocket({
+    onStatus: useCallback((data) => setStatus(data), []),
+    onQrUpdate: useCallback((data) => {
+      setQrAvailable(data.available);
+      if (data.version) setQrVersion(data.version);
+    }, []),
+    onGowaStatus: useCallback((data) => setNotification(data.message), []),
+    onConfigSaved: useCallback(() => setNotification('Configurações salvas!'), []),
+    onNewMessage: useCallback((data) => setNewMessage(data), []),
+    onChatPresence: useCallback((data) => setChatPresence(data), []),
+    onContactInfoUpdated: useCallback((data) => setContactInfoUpdated(data), []),
+    onTagsChanged: useCallback((data) => setTagsChanged(data), []),
+    onContactTagsUpdated: useCallback((data) => setContactTagsUpdated(data), []),
+    onHumanTransferAlert: useCallback(() => {
+      const cfg = configRef.current;
+      if (cfg && cfg.transfer_alert_enabled === false) return;
+      const duration = cfg?.transfer_alert_duration || 5;
+      playTransferAlert(duration);
+    }, []),
+    onContactAiToggled: useCallback((data) => setContactAiToggled(data), []),
+    onContactAgentChanged: useCallback((data) => setContactAgentChanged(data), []),
+    onContactScopeChanged: useCallback((data) => setContactScopeChanged(data), []),
+    onMessagesRead: useCallback((data) => setMessagesRead(data), []),
+    onMessageStatus: useCallback((data) => setMessageStatus(data), []),
+    onWsConnect: useCallback(() => setWsConnected(true), []),
+    onWsDisconnect: useCallback(() => setWsConnected(false), []),
+  });
+
+  async function handleSave(data) {
+    const result = await save(data);
+    setNotification(result.message);
+  }
+
+  function handleNotify(msg) {
+    setNotification(msg);
+  }
+
+  if (loading) {
+    return html`
+      <div class="h-screen flex items-center justify-center">
+        <div class="text-center text-wa-secondary animate-pulse-slow">Carregando...</div>
+      </div>
+    `;
+  }
+
+  return html`
+    <div class="h-screen flex flex-col relative">
+      <${GearMenu} tab=${tab} onTabChange=${setTab} hasPassword=${hasPassword} onLogout=${onLogout} />
+
+      <main class="flex-1 overflow-auto ${tab !== 'contacts' ? 'bg-wa-panel' : ''}">
+        ${tab === 'dashboard'
+          ? html`<div class="max-w-5xl mx-auto p-4">
+              <${PageHeader} title="Painel" onBack=${() => setTab('contacts')} />
+              <${Dashboard}
+                status=${status}
+                qrAvailable=${qrAvailable}
+                qrVersion=${qrVersion}
+                config=${config}
+                saving=${saving}
+                onSave=${handleSave}
+                onNotify=${handleNotify}
+              />
+            </div>`
+          : tab === 'contacts'
+            ? html`<${Contacts} newMessage=${newMessage} chatPresence=${chatPresence} contactInfoUpdated=${contactInfoUpdated} tagsChanged=${tagsChanged} contactTagsUpdated=${contactTagsUpdated} contactAiToggled=${contactAiToggled} contactAgentChanged=${contactAgentChanged} contactScopeChanged=${contactScopeChanged} messagesRead=${messagesRead} messageStatus=${messageStatus} initialContactId=${initialContactId} wsConnected=${wsConnected} config=${config} onConfigSave=${save} onNotify=${handleNotify} onTabChange=${setTab} />`
+            : tab === 'costs'
+              ? html`<div class="max-w-5xl mx-auto p-4">
+                  <${PageHeader} title="Custos de IA" onBack=${() => setTab('contacts')} />
+                  <${CostsDashboard} />
+                </div>`
+              : tab === 'executions'
+                ? html`<div class="max-w-5xl mx-auto p-4 h-full">
+                    <${PageHeader} title="Execuções" onBack=${() => setTab('contacts')} />
+                    <${Executions} />
+                  </div>`
+                : tab === 'kanban'
+                  ? html`<div class="max-w-[95vw] mx-auto p-4 h-full">
+                      <${PageHeader} title="Kanban de Leads" onBack=${() => setTab('contacts')} />
+                      <${KanbanBoard} onNotify=${handleNotify} />
+                    </div>`
+                  : tab === 'info'
+                    ? html`<div class="max-w-6xl mx-auto p-4">
+                        <${PageHeader} title="Informações" onBack=${() => setTab('contacts')} />
+                        <${InfoPage} />
+                      </div>`
+                  : tab === 'prompt_assistant'
+                    ? html`<div class="max-w-5xl mx-auto p-4">
+                        <${PageHeader} title="Assistente de Prompt" onBack=${() => setTab('contacts')} />
+                        <${PromptAssistant} onNotify=${handleNotify} />
+                      </div>`
+                : html`<div class="max-w-5xl mx-auto p-4">
+                    <${PageHeader} title="Sandbox" onBack=${() => setTab('contacts')} />
+                    <${Sandbox} />
+                  </div>`
+        }
+      </main>
+    </div>
+  `;
+}
+
+function AuthGate() {
+  const [authState, setAuthState] = useState('checking'); // 'checking' | 'login' | 'ready'
+  const [hasPassword, setHasPassword] = useState(false);
+
+  useEffect(() => {
+    checkAuth().then(res => {
+      if (res.ok) {
+        setHasPassword(res.data.has_password);
+        setAuthState('ready');
+      } else {
+        setHasPassword(true);
+        setAuthState('login');
+      }
+    }).catch(() => {
+      setAuthState('ready');
+    });
+  }, []);
+
+  useEffect(() => {
+    function onUnauthorized() {
+      setHasPassword(true);
+      setAuthState('login');
+    }
+    window.addEventListener('whatsbot:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('whatsbot:unauthorized', onUnauthorized);
+  }, []);
+
+  function handleLogin() {
+    setAuthState('ready');
+    setHasPassword(true);
+  }
+
+  function handleLogout() {
+    localStorage.removeItem('whatsbot_token');
+    setAuthState('login');
+  }
+
+  if (authState === 'checking') {
+    return html`
+      <div class="h-screen flex items-center justify-center">
+        <div class="text-center text-wa-secondary animate-pulse-slow">Carregando...</div>
+      </div>
+    `;
+  }
+
+  if (authState === 'login') {
+    return html`<${LoginScreen} onLogin=${handleLogin} />`;
+  }
+
+  return html`<${App} onLogout=${handleLogout} hasPassword=${hasPassword} />`;
+}
+
+render(html`<${AuthGate} />`, document.getElementById('app'));

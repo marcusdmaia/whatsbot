@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
+  <meta http-equiv="Pragma" content="no-cache">
+  <title>ShapeHouse Clube | WhatsBot</title>
+  <script src="/static/vendor/tailwind.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            whatsapp: '#3E7A68',
+            wa: {
+              teal: '#3E7A68',
+              tealDark: '#315F52',
+              accent: '#F08B32',
+              accentDark: '#D97723',
+              bg: '#ffffff',
+              panel: '#f0f2f5',
+              chatBg: '#efeae2',
+              chatOverlay: '#d1d7db',
+              outgoing: '#d9fdd3',
+              incoming: '#ffffff',
+              text: '#111b21',
+              secondary: '#667781',
+              border: '#e9edef',
+              inputBg: '#ffffff',
+              hover: '#f5f6f6',
+              selected: '#f0f2f5',
+              badge: '#F08B32',
+              icon: '#54656f',
+              iconActive: '#F08B32',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="/static/css/custom.css?v=20260507-1">
+  <script src="/static/vendor/opus-recorder/recorder.min.js"></script>
+  <script type="importmap">
+  {
+    "imports": {
+      "preact": "/static/vendor/preact.min.js",
+      "preact/hooks": "/static/vendor/preact-hooks.min.js",
+      "htm": "/static/vendor/htm.min.js"
+    }
+  }
+  </script>
+</head>
+<body class="bg-wa-panel text-wa-text min-h-screen">
+  <div id="app"></div>
+  <script type="module" src="/static/js/app.js?v=20260507-1"></script>
+</body>
+</html>

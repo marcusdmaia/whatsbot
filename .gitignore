@@ -1,0 +1,27 @@
+# Dados sensíveis / sessão WhatsApp / banco de dados
+storages/
+statics/
+
+# Logs
+logs/
+
+# Ambiente virtual
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Variáveis de ambiente
+.env
+.env.*
+
+# Build artifacts
+dist/
+build/
+*.exe
+!bin/gowa.exe
+
+# Docker persistent data
+data/

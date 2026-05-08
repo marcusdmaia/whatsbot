@@ -1,0 +1,161 @@
+"""Tag CRUD and contact-tag assignment endpoints."""
+
+import asyncio
+import logging
+
+from fastapi import Request
+
+from db.repositories import contact_repo
+from server.helpers import _ok, _err
+
+logger = logging.getLogger(__name__)
+
+PIPELINE_TAGS = {
+    "novo_lead",
+    "aguardando_resposta",
+    "interessado",
+    "negociacao",
+    "cliente",
+    "sem_interesse",
+}
+REENGAJAMENTO_TAGS = {
+    "este_mes",
+    "dois_meses",
+    "tres_meses",
+    "seis_meses",
+}
+PIPELINE_SCOPES = ("clube", "reset", "reengajamento")
+
+
+def _pipeline_tag(scope: str, base: str) -> str:
+    return f"{scope}_{base}"
+
+
+def _all_pipeline_tags() -> set[str]:
+    tags = set()
+    for scope in ("clube", "reset"):
+        for base in PIPELINE_TAGS:
+            tags.add(_pipeline_tag(scope, base))
+    for base in REENGAJAMENTO_TAGS:
+        tags.add(f"reengajamento_{base}")
+    return tags
+
+
+def _extract_pipeline_scope(tag: str) -> str | None:
+    for scope in PIPELINE_SCOPES:
+        prefix = f"{scope}_"
+        if tag.startswith(prefix):
+            return scope
+    return None
+
+
+def register_routes(app, deps):
+    agent_handler = deps.agent_handler
+    ws_manager = deps.ws_manager
+
+    @app.get("/api/tags")
+    async def list_tags():
+        """Return all global tags."""
+        return _ok(agent_handler.tag_registry.all())
+
+    @app.post("/api/tags")
+    async def create_tag(request: Request):
+        """Create a new global tag."""
+        body = await request.json()
+        name = (body.get("name") or "").strip()
+        color = (body.get("color") or "").strip()
+        if not name:
+            return _err("Nome da tag é obrigatório.")
+        if len(name) > 30:
+            return _err("Nome da tag deve ter no máximo 30 caracteres.")
+        if not color:
+            return _err("Cor da tag é obrigatória.")
+        if not agent_handler.tag_registry.create(name, color):
+            return _err(f"Tag '{name}' já existe.")
+        await ws_manager.broadcast("tags_changed", agent_handler.tag_registry.all())
+        return _ok({"name": name, "color": color})
+
+    @app.put("/api/tags/{name}")
+    async def update_tag(name: str, request: Request):
+        """Update a global tag (rename and/or change color)."""
+        body = await request.json()
+        new_name = (body.get("name") or "").strip() or None
+        color = (body.get("color") or "").strip() or None
+        if new_name and len(new_name) > 30:
+            return _err("Nome da tag deve ter no máximo 30 caracteres.")
+        if new_name and new_name != name and agent_handler.tag_registry.get(new_name):
+            return _err(f"Tag '{new_name}' já existe.")
+        if not agent_handler.tag_registry.update(name, new_name=new_name, color=color):
+            return _err(f"Tag '{name}' não encontrada.", 404)
+        # Tag rename in contact_tags is handled automatically by tag_repo.update()
+        # which updates the tags table — contact_tags references tag_id, not name.
+        # Update in-memory cache for loaded contacts
+        if new_name and new_name != name:
+            for contact in agent_handler._contacts.values():
+                if name in contact.tags:
+                    idx = contact.tags.index(name)
+                    contact.tags[idx] = new_name
+        await ws_manager.broadcast("tags_changed", agent_handler.tag_registry.all())
+        final_name = new_name or name
+        tag_data = agent_handler.tag_registry.get(final_name)
+        return _ok({"name": final_name, "color": tag_data["color"] if tag_data else color})
+
+    @app.delete("/api/tags/{name}")
+    async def delete_tag(name: str):
+        """Delete a global tag and remove it from all contacts."""
+        if not agent_handler.tag_registry.delete(name):
+            return _err(f"Tag '{name}' não encontrada.", 404)
+        # tag_repo.delete() already handles DELETE FROM contact_tags
+        # Update in-memory cache
+        for contact in agent_handler._contacts.values():
+            if name in contact.tags:
+                contact.tags.remove(name)
+        await ws_manager.broadcast("tags_changed", agent_handler.tag_registry.all())
+        return _ok({"deleted": name})
+
+    @app.put("/api/contacts/{phone}/tags")
+    async def set_contact_tags(phone: str, request: Request):
+        """Set the tags for a specific contact."""
+        body = await request.json()
+        tags = body.get("tags", [])
+        if not isinstance(tags, list):
+            return _err("Tags deve ser uma lista.")
+
+        # Keep pipeline relationship 1:1:
+        # at most one pipeline tag per contact.
+        normalized = [str(t).strip() for t in tags if str(t).strip()]
+        pipeline = [t for t in normalized if t in _all_pipeline_tags()]
+        if len(pipeline) > 1:
+            keep = pipeline[-1]
+            normalized = [t for t in normalized if t not in _all_pipeline_tags()]
+            normalized.append(keep)
+
+        def _update():
+            c = contact_repo.get_by_phone(phone)
+            if c is None:
+                return None
+            contact = agent_handler._get_contact(phone)
+            current_pipeline = next((t for t in contact.tags if t in _all_pipeline_tags()), None)
+            keep_pipeline = next((t for t in normalized if t in _all_pipeline_tags()), None)
+            scope = (c.get("product_scope") or "clube").strip().lower()
+            if keep_pipeline:
+                scope = _extract_pipeline_scope(keep_pipeline) or "clube"
+                contact_repo.set_product_scope(c["id"], scope)
+            elif current_pipeline:
+                normalized.append(current_pipeline)
+            else:
+                normalized.append(_pipeline_tag(scope, "novo_lead"))
+            
+            # Rastrear quando o estágio mudou
+            if keep_pipeline and keep_pipeline != current_pipeline:
+                contact_repo.update_stage_changed_at(c["id"])
+            
+            contact.set_tags(normalized)
+            return {"tags": contact.tags, "scope": scope}
+
+        result = await asyncio.to_thread(_update)
+        if result is None:
+            return _err("Contato não encontrado.", 404)
+        await ws_manager.broadcast("contact_tags_updated", {"phone": phone, "tags": result["tags"]})
+        await ws_manager.broadcast("contact_scope_changed", {"phone": phone, "scope": result["scope"]})
+        return _ok({"phone": phone, "tags": result["tags"], "scope": result["scope"]})

@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: whatsbot
+    env: docker
+    dockerfilePath: Dockerfile
+    plan: starter
+    healthCheckPath: /health
+    envVars:
+      - key: WHATSBOT_GOWA_PORT
+        value: "64999"
+      - key: WHATSBOT_AUTO_REPLY
+        value: "false"
+      - key: WHATSBOT_MODEL
+        value: "openai/gpt-4o-mini"
+      - key: WHATSBOT_AUDIO_MODEL
+        value: "google/gemini-2.0-flash-001"
+      - key: WHATSBOT_IMAGE_MODEL
+        value: "google/gemini-2.0-flash-001"
+      - key: WHATSBOT_SYSTEM_PROMPT
+        value: "Você é um assistente útil e amigável. Responda de forma clara e concisa. Use português brasileiro."
